@@ -1,25 +1,31 @@
+
 from functools import wraps
 from flask import Flask, render_template, request, redirect, session, url_for
 from database import create_tables, get_connection
 from werkzeug.utils import secure_filename
+from werkzeug.security import generate_password_hash, check_password_hash
 import os
 import uuid
-import sqlite3
-from werkzeug.security import generate_password_hash, check_password_hash
+import psycopg
+
 app = Flask(__name__)
 
-app.config["SECRET_KEY"] = os.environ.get(
-    "SECRET_KEY",
-    "development-secret-change-before-deployment"
-)
-app.config["UPLOAD_FOLDER"] = "uploads"
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY")
+
+if not app.config["SECRET_KEY"]:
+    raise RuntimeError("SECRET_KEY environment variable is not set.")
+
 app.config["UPLOAD_FOLDER"] = "uploads"
 
 os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
 ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg"}
 
+# Create PostgreSQL tables
 create_tables()
+
+
+# ADMIN LOGIN PROTECTION
 def admin_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -33,6 +39,9 @@ def admin_required(f):
         return f(*args, **kwargs)
 
     return decorated_function
+
+
+# USER LOGIN PROTECTION
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -43,66 +52,97 @@ def login_required(f):
         return f(*args, **kwargs)
 
     return decorated_function
+
+
+# ADD SAMPLE FRANCHISES
 def add_sample_franchises():
     conn = get_connection()
-    cursor = conn.cursor()
 
-    cursor.execute("SELECT COUNT(*) FROM franchises")
-    count = cursor.fetchone()[0]
+    try:
+        with conn.cursor() as cursor:
 
-    if count == 0:
-        sample_data = [
-            ("Fresh Bites", "Food", "₹5-10 Lakhs", "Kolkata",
-             "A quick-service food franchise offering snacks and beverages."),
+            cursor.execute("SELECT COUNT(*) AS total FROM franchises")
+            count = cursor.fetchone()["total"]
 
-            ("Style Studio", "Fashion", "₹8-15 Lakhs", "Delhi",
-             "A clothing and lifestyle retail franchise."),
+            if count == 0:
+                sample_data = [
+                    (
+                        "Fresh Bites", "Food", "₹5-10 Lakhs",
+                        "Kolkata",
+                        "A quick-service food franchise offering snacks and beverages."
+                    ),
+                    (
+                        "Style Studio", "Fashion", "₹8-15 Lakhs",
+                        "Delhi",
+                        "A clothing and lifestyle retail franchise."
+                    ),
+                    (
+                        "Tech Point", "Technology", "₹10-20 Lakhs",
+                        "Mumbai",
+                        "A technology retail and accessories franchise."
+                    ),
+                    (
+                        "Daily Mart", "Retail", "₹6-12 Lakhs",
+                        "Kolkata",
+                        "A neighbourhood convenience store franchise."
+                    ),
+                    (
+                        "Fit Zone", "Fitness", "₹12-25 Lakhs",
+                        "Bengaluru",
+                        "A fitness centre franchise with modern equipment."
+                    )
+                ]
 
-            ("Tech Point", "Technology", "₹10-20 Lakhs", "Mumbai",
-             "A technology retail and accessories franchise."),
+                cursor.executemany("""
+                    INSERT INTO franchises
+                    (name, category, investment, location, description)
+                    VALUES (%s, %s, %s, %s, %s)
+                """, sample_data)
 
-            ("Daily Mart", "Retail", "₹6-12 Lakhs", "Kolkata",
-             "A neighbourhood convenience store franchise."),
+        conn.commit()
 
-            ("Fit Zone", "Fitness", "₹12-25 Lakhs", "Bengaluru",
-             "A fitness centre franchise with modern equipment.")
-        ]
+    except Exception:
+        conn.rollback()
+        raise
 
-        cursor.executemany("""
-            INSERT INTO franchises
-            (name, category, investment, location, description)
-            VALUES (?, ?, ?, ?, ?)
-        """, sample_data)
-
-    conn.commit()
-    conn.close()
+    finally:
+        conn.close()
 
 
 add_sample_franchises()
 
 
+# HOME PAGE
 @app.route("/")
 def home():
     return render_template("index.html")
 
 
+# FRANCHISE LIST AND SEARCH
 @app.route("/franchises")
 def franchises():
     search = request.args.get("search", "").strip()
 
     conn = get_connection()
-    cursor = conn.cursor()
 
-    cursor.execute("""
-        SELECT * FROM franchises
-        WHERE name LIKE ?
-        OR category LIKE ?
-        OR location LIKE ?
-        ORDER BY id DESC
-    """, (f"%{search}%", f"%{search}%", f"%{search}%"))
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT * FROM franchises
+                WHERE name ILIKE %s
+                OR category ILIKE %s
+                OR location ILIKE %s
+                ORDER BY id DESC
+            """, (
+                f"%{search}%",
+                f"%{search}%",
+                f"%{search}%"
+            ))
 
-    franchise_list = cursor.fetchall()
-    conn.close()
+            franchise_list = cursor.fetchall()
+
+    finally:
+        conn.close()
 
     return render_template(
         "franchises.html",
@@ -111,69 +151,94 @@ def franchises():
     )
 
 
-
-
+# FRANCHISE APPLICATION
 @app.route("/apply", methods=["GET", "POST"])
 @login_required
 def apply():
     conn = get_connection()
-    cursor = conn.cursor()
 
     success = False
     error = None
     application_id = None
 
-    if request.method == "POST":
-        applicant_name = request.form["applicant_name"]
-        email = request.form["email"]
-        phone = request.form["phone"]
-        franchise_id = request.form["franchise_id"]
-        message = request.form["message"]
+    try:
+        with conn.cursor() as cursor:
 
-        uploaded_file = request.files.get("document")
-        document_filename = None
+            if request.method == "POST":
+                applicant_name = request.form["applicant_name"]
+                email = request.form["email"]
+                phone = request.form["phone"]
+                franchise_id = request.form["franchise_id"]
+                message = request.form["message"]
 
-        if uploaded_file and uploaded_file.filename:
-            original_name = secure_filename(uploaded_file.filename)
-            extension = original_name.rsplit(".", 1)[-1].lower()
+                uploaded_file = request.files.get("document")
+                document_filename = None
 
-            if "." not in original_name or extension not in ALLOWED_EXTENSIONS:
-                error = "Only PDF, PNG, JPG and JPEG files are allowed."
-            else:
-                document_filename = uuid.uuid4().hex + "." + extension
-                uploaded_file.save(
-                    os.path.join(
-                        app.config["UPLOAD_FOLDER"],
-                        document_filename
+                if uploaded_file and uploaded_file.filename:
+                    original_name = secure_filename(
+                        uploaded_file.filename
                     )
-                )
 
-        if not error:
+                    extension = original_name.rsplit(".", 1)[-1].lower()
+
+                    if "." not in original_name or extension not in ALLOWED_EXTENSIONS:
+                        error = "Only PDF, PNG, JPG and JPEG files are allowed."
+
+                    else:
+                        document_filename = (
+                            uuid.uuid4().hex + "." + extension
+                        )
+
+                        uploaded_file.save(
+                            os.path.join(
+                                app.config["UPLOAD_FOLDER"],
+                                document_filename
+                            )
+                        )
+
+                if not error:
+                    cursor.execute("""
+                        INSERT INTO applications
+                        (
+                            applicant_name,
+                            email,
+                            phone,
+                            franchise_id,
+                            message,
+                            document_filename,
+                            user_id
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        RETURNING id
+                    """, (
+                        applicant_name,
+                        email,
+                        phone,
+                        franchise_id,
+                        message,
+                        document_filename,
+                        session["user_id"]
+                    ))
+
+                    application_id = cursor.fetchone()["id"]
+
+                    conn.commit()
+                    success = True
+
             cursor.execute("""
-               INSERT INTO applications
-(applicant_name, email, phone, franchise_id,
- message, document_filename, user_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (
-    applicant_name,
-    email,
-    phone,
-    franchise_id,
-    message,
-    document_filename,
-    session["user_id"]
-))
+                SELECT id, name
+                FROM franchises
+                ORDER BY name
+            """)
 
-            conn.commit()
+            franchise_list = cursor.fetchall()
 
-            # Get the automatically generated Application ID
-            application_id = cursor.lastrowid
-            success = True
+    except Exception:
+        conn.rollback()
+        raise
 
-    cursor.execute("SELECT id, name FROM franchises ORDER BY name")
-    franchise_list = cursor.fetchall()
-
-    conn.close()
+    finally:
+        conn.close()
 
     return render_template(
         "apply.html",
@@ -184,25 +249,29 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
     )
 
 
+# USER DASHBOARD
 @app.route("/dashboard")
 @login_required
 def dashboard():
 
     conn = get_connection()
-    cursor = conn.cursor()
 
-    cursor.execute("""
-        SELECT applications.*,
-               franchises.name AS franchise_name
-        FROM applications
-        JOIN franchises
-        ON applications.franchise_id = franchises.id
-        WHERE applications.user_id = ?
-        ORDER BY applications.id DESC
-    """, (session["user_id"],))
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT applications.*,
+                       franchises.name AS franchise_name
+                FROM applications
+                JOIN franchises
+                ON applications.franchise_id = franchises.id
+                WHERE applications.user_id = %s
+                ORDER BY applications.id DESC
+            """, (session["user_id"],))
 
-    applications = cursor.fetchall()
-    conn.close()
+            applications = cursor.fetchall()
+
+    finally:
+        conn.close()
 
     return render_template(
         "dashboard.html",
@@ -210,8 +279,7 @@ def dashboard():
     )
 
 
-
-
+# APPLICATION STATUS TRACKING
 @app.route("/track", methods=["GET", "POST"])
 @login_required
 def track():
@@ -222,20 +290,26 @@ def track():
         application_id = request.form.get("application_id")
 
         conn = get_connection()
-        cursor = conn.cursor()
 
-        cursor.execute("""
-            SELECT applications.*,
-       franchises.name AS franchise_name
-FROM applications
-JOIN franchises
-ON applications.franchise_id = franchises.id
-WHERE applications.id = ?
-AND applications.user_id = ?
-        """, (application_id, session["user_id"]))
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    SELECT applications.*,
+                           franchises.name AS franchise_name
+                    FROM applications
+                    JOIN franchises
+                    ON applications.franchise_id = franchises.id
+                    WHERE applications.id = %s
+                    AND applications.user_id = %s
+                """, (
+                    application_id,
+                    session["user_id"]
+                ))
 
-        application = cursor.fetchone()
-        conn.close()
+                application = cursor.fetchone()
+
+        finally:
+            conn.close()
 
         if application is None:
             error = "No application found with this ID."
@@ -247,39 +321,51 @@ AND applications.user_id = ?
     )
 
 
-
+# ADMIN DASHBOARD
 @app.route("/admin")
 @admin_required
 def admin():
+
     conn = get_connection()
-    cursor = conn.cursor()
 
-    # Get all applications with franchise names
-    cursor.execute("""
-        SELECT applications.*,
-               franchises.name AS franchise_name
-        FROM applications
-        JOIN franchises
-        ON applications.franchise_id = franchises.id
-        ORDER BY applications.id DESC
-    """)
-    applications = cursor.fetchall()
+    try:
+        with conn.cursor() as cursor:
 
-    # Get all franchises
-    cursor.execute("SELECT * FROM franchises ORDER BY id DESC")
-    franchises = cursor.fetchall()
+            # Get all applications
+            cursor.execute("""
+                SELECT applications.*,
+                       franchises.name AS franchise_name
+                FROM applications
+                JOIN franchises
+                ON applications.franchise_id = franchises.id
+                ORDER BY applications.id DESC
+            """)
 
-    # Dashboard statistics
-    total_applications = len(applications)
-    total_franchises = len(franchises)
+            applications = cursor.fetchall()
 
-    cursor.execute("""
-        SELECT COUNT(*) FROM applications
-        WHERE status = 'Pending'
-    """)
-    pending_applications = cursor.fetchone()[0]
+            # Get all franchises
+            cursor.execute("""
+                SELECT *
+                FROM franchises
+                ORDER BY id DESC
+            """)
 
-    conn.close()
+            franchises = cursor.fetchall()
+
+            # Dashboard statistics
+            total_applications = len(applications)
+            total_franchises = len(franchises)
+
+            cursor.execute("""
+                SELECT COUNT(*) AS total
+                FROM applications
+                WHERE status = 'Pending'
+            """)
+
+            pending_applications = cursor.fetchone()["total"]
+
+    finally:
+        conn.close()
 
     return render_template(
         "admin.html",
@@ -290,9 +376,15 @@ def admin():
         pending_applications=pending_applications
     )
 
-@app.route("/admin/update_status/<int:application_id>", methods=["POST"])
+
+# UPDATE APPLICATION STATUS
+@app.route(
+    "/admin/update_status/<int:application_id>",
+    methods=["POST"]
+)
 @admin_required
 def update_status(application_id):
+
     new_status = request.form.get("status")
 
     allowed_statuses = ["Pending", "Approved", "Rejected"]
@@ -301,22 +393,32 @@ def update_status(application_id):
         return "Invalid application status", 400
 
     conn = get_connection()
-    cursor = conn.cursor()
 
-    cursor.execute("""
-        UPDATE applications
-        SET status = ?
-        WHERE id = ?
-    """, (new_status, application_id))
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                UPDATE applications
+                SET status = %s
+                WHERE id = %s
+            """, (new_status, application_id))
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
 
     return redirect("/admin")
 
+
+# ADD FRANCHISE
 @app.route("/admin/add_franchise", methods=["POST"])
 @admin_required
 def add_franchise():
+
     name = request.form.get("name")
     category = request.form.get("category")
     investment = request.form.get("investment")
@@ -327,22 +429,41 @@ def add_franchise():
         return "Please fill in all franchise details.", 400
 
     conn = get_connection()
-    cursor = conn.cursor()
 
-    cursor.execute("""
-        INSERT INTO franchises
-        (name, category, investment, location, description)
-        VALUES (?, ?, ?, ?, ?)
-    """, (name, category, investment, location, description))
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO franchises
+                (name, category, investment, location, description)
+                VALUES (%s, %s, %s, %s, %s)
+            """, (
+                name,
+                category,
+                investment,
+                location,
+                description
+            ))
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
 
     return redirect("/admin")
 
-@app.route("/admin/edit_franchise/<int:franchise_id>", methods=["POST"])
+
+# EDIT FRANCHISE
+@app.route(
+    "/admin/edit_franchise/<int:franchise_id>",
+    methods=["POST"]
+)
 @admin_required
 def edit_franchise(franchise_id):
+
     name = request.form.get("name")
     category = request.form.get("category")
     investment = request.form.get("investment")
@@ -353,60 +474,91 @@ def edit_franchise(franchise_id):
         return "Please fill in all franchise details.", 400
 
     conn = get_connection()
-    cursor = conn.cursor()
 
-    cursor.execute("""
-        UPDATE franchises
-        SET name = ?,
-            category = ?,
-            investment = ?,
-            location = ?,
-            description = ?
-        WHERE id = ?
-    """, (name, category, investment, location, description,
-          franchise_id))
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                UPDATE franchises
+                SET name = %s,
+                    category = %s,
+                    investment = %s,
+                    location = %s,
+                    description = %s
+                WHERE id = %s
+            """, (
+                name,
+                category,
+                investment,
+                location,
+                description,
+                franchise_id
+            ))
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
 
     return redirect("/admin")
 
-@app.route("/admin/delete_franchise/<int:franchise_id>", methods=["POST"])
+
+# DELETE FRANCHISE
+@app.route(
+    "/admin/delete_franchise/<int:franchise_id>",
+    methods=["POST"]
+)
 @admin_required
 def delete_franchise(franchise_id):
+
     conn = get_connection()
-    cursor = conn.cursor()
 
-    # Check whether applications exist for this franchise
-    cursor.execute("""
-        SELECT COUNT(*) FROM applications
-        WHERE franchise_id = ?
-    """, (franchise_id,))
+    try:
+        with conn.cursor() as cursor:
 
-    application_count = cursor.fetchone()[0]
+            # Check associated applications
+            cursor.execute("""
+                SELECT COUNT(*) AS total
+                FROM applications
+                WHERE franchise_id = %s
+            """, (franchise_id,))
 
-    if application_count > 0:
+            application_count = cursor.fetchone()["total"]
+
+            if application_count > 0:
+                return (
+                    "Cannot delete this franchise because "
+                    "applications are associated with it."
+                )
+
+            cursor.execute("""
+                DELETE FROM franchises
+                WHERE id = %s
+            """, (franchise_id,))
+
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
         conn.close()
-        return "Cannot delete this franchise because applications are associated with it."
-
-    cursor.execute("""
-        DELETE FROM franchises
-        WHERE id = ?
-    """, (franchise_id,))
-
-    conn.commit()
-    conn.close()
 
     return redirect("/admin")
 
 
 # USER REGISTRATION
-
 @app.route("/register", methods=["GET", "POST"])
 def register():
+
     error = None
 
     if request.method == "POST":
+
         name = request.form.get("name", "").strip()
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
@@ -425,49 +577,67 @@ def register():
             password_hash = generate_password_hash(password)
 
             conn = get_connection()
-            cursor = conn.cursor()
 
             try:
-                cursor.execute("""
-                    INSERT INTO users (name, email, password_hash)
-                    VALUES (?, ?, ?)
-                """, (name, email, password_hash))
+                with conn.cursor() as cursor:
+                    cursor.execute("""
+                        INSERT INTO users
+                        (name, email, password_hash)
+                        VALUES (%s, %s, %s)
+                    """, (
+                        name,
+                        email,
+                        password_hash
+                    ))
 
                 conn.commit()
-                conn.close()
 
                 return redirect(url_for("login"))
 
-            except sqlite3.IntegrityError:
-                conn.close()
+            except psycopg.errors.UniqueViolation:
+                conn.rollback()
                 error = "An account with this email already exists."
 
-    return render_template("register.html", error=error)
+            finally:
+                conn.close()
+
+    return render_template(
+        "register.html",
+        error=error
+    )
 
 
 # USER LOGIN
-
 @app.route("/login", methods=["GET", "POST"])
 def login():
+
     error = None
 
     if request.method == "POST":
+
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
 
         conn = get_connection()
-        cursor = conn.cursor()
 
-        cursor.execute(
-            "SELECT * FROM users WHERE email = ?",
-            (email,)
-        )
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "SELECT * FROM users WHERE email = %s",
+                    (email,)
+                )
 
-        user = cursor.fetchone()
-        conn.close()
+                user = cursor.fetchone()
 
-        if user and check_password_hash(user["password_hash"], password):
+        finally:
+            conn.close()
+
+        if user and check_password_hash(
+            user["password_hash"], password
+        ):
+
             session.clear()
+
             session["user_id"] = user["id"]
             session["user_name"] = user["name"]
             session["role"] = user["role"]
@@ -479,15 +649,20 @@ def login():
 
         error = "Invalid email or password."
 
-    return render_template("login.html", error=error)
+    return render_template(
+        "login.html",
+        error=error
+    )
 
 
 # USER LOGOUT
-
 @app.route("/logout")
 def logout():
+
     session.clear()
+
     return redirect(url_for("home"))
 
+
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=False)

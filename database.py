@@ -1,73 +1,86 @@
 
-import sqlite3
+import os
+import psycopg
+from psycopg.rows import dict_row
+from dotenv import load_dotenv
 
-DATABASE = "franchise.db"
+load_dotenv()
+
+DATABASE_URL = os.getenv("DATABASE_URL")
 
 
 def get_connection():
-    conn = sqlite3.connect(DATABASE)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+    if not DATABASE_URL:
+        raise ValueError(
+            "DATABASE_URL is missing. Check your .env file."
+        )
+
+    conn = psycopg.connect(
+        DATABASE_URL,
+        row_factory=dict_row
+    )
+
     return conn
 
 
 def create_tables():
     conn = get_connection()
-    cursor = conn.cursor()
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT 'user'
-                CHECK(role IN ('user', 'admin')),
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
+    try:
+        with conn.cursor() as cursor:
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS franchises (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            category TEXT NOT NULL,
-            investment TEXT NOT NULL,
-            location TEXT NOT NULL,
-            description TEXT NOT NULL
-        )
-    """)
+            # Users table
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id BIGSERIAL PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    email TEXT NOT NULL UNIQUE,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'user'
+                        CHECK (role IN ('user', 'admin')),
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS applications (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            applicant_name TEXT NOT NULL,
-            email TEXT NOT NULL,
-            phone TEXT NOT NULL,
-            franchise_id INTEGER NOT NULL,
-            message TEXT,
-            document_filename TEXT,
-            status TEXT DEFAULT 'Pending',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (franchise_id) REFERENCES franchises(id)
-        )
-    """)
+            # Franchises table
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS franchises (
+                    id BIGSERIAL PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    investment TEXT NOT NULL,
+                    location TEXT NOT NULL,
+                    description TEXT NOT NULL
+                )
+            """)
 
-    # Add user_id to existing applications table
-    # without deleting any existing application records.
-    cursor.execute("PRAGMA table_info(applications)")
-    columns = [column["name"] for column in cursor.fetchall()]
+            # Applications table
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS applications (
+                    id BIGSERIAL PRIMARY KEY,
+                    applicant_name TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    phone TEXT NOT NULL,
+                    franchise_id BIGINT NOT NULL
+                        REFERENCES franchises(id),
+                    message TEXT,
+                    document_filename TEXT,
+                    status TEXT DEFAULT 'Pending',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    user_id BIGINT REFERENCES users(id)
+                )
+            """)
 
-    if "user_id" not in columns:
-        cursor.execute("""
-            ALTER TABLE applications
-            ADD COLUMN user_id INTEGER REFERENCES users(id)
-        """)
+        conn.commit()
+        print("PostgreSQL database and tables created successfully!")
 
-    conn.commit()
-    conn.close()
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":
     create_tables()
-    print("Database and tables created successfully!")
