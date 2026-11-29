@@ -1,0 +1,45 @@
+
+{% extends "base.html" %}
+
+{% block title %}Track Application | FranchiseHub{% endblock %}
+
+{% block content %}
+
+<section class="application-section">
+    <div class="application-box">
+
+        <h1>Track Your Application</h1>
+        <p>Enter your Application ID to check its status.</p>
+
+        <form method="POST" action="/track">
+            <label>Application ID</label>
+
+            <input
+                type="number"
+                name="application_id"
+                placeholder="Enter your Application ID"
+                required
+            >
+
+            <button type="submit">Track Status</button>
+        </form>
+
+        {% if error %}
+            <div class="error-message">{{ error }}</div>
+        {% endif %}
+
+        {% if application %}
+            <div class="success-message">
+                <h3>Application Details</h3>
+
+                <p><strong>Application ID:</strong> {{ application.id }}</p>
+                <p><strong>Applicant:</strong> {{ application.applicant_name }}</p>
+                <p><strong>Franchise:</strong> {{ application.franchise_name }}</p>
+                <p><strong>Status:</strong> {{ application.status }}</p>
+            </div>
+        {% endif %}
+
+    </div>
+</section>
+
+{% endblock %}

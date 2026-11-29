@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Apply for a Franchise | FranchiseHub{% endblock %}
+
+{% block content %}
+
+<section class="application-section">
+
+    <div class="application-box">
+
+        <h1>Franchise Application</h1>
+
+        <p>Fill in your details to apply for a franchise opportunity.</p>
+
+        {% if success %}
+            <div class="success-message">
+                Your application has been submitted successfully!
+
+                <p>Your Application ID is:
+                    <strong>{{ application_id }}</strong>
+                </p>
+
+                <p>Please save this ID to track your application.</p>
+            </div>
+        {% endif %}
+        {% if error %}
+            <div class="error-message">{{ error }}</div>
+        {% endif %}
+        <form method="POST" action="/apply" enctype="multipart/form-data">
+
+            <label>Full Name</label>
+            <input type="text" name="applicant_name"
+                   placeholder="Enter your full name" required>
+
+            <label>Email Address</label>
+            <input type="email" name="email"
+                   placeholder="Enter your email" required>
+
+            <label>Phone Number</label>
+            <input type="tel" name="phone"
+                   placeholder="Enter your phone number"
+                   pattern="[0-9]{10}" maxlength="10" required>
+
+            <label>Select Franchise</label>
+            <select name="franchise_id" required>
+                <option value="">Choose a franchise</option>
+
+                {% for franchise in franchises %}
+                    <option value="{{ franchise.id }}">
+                        {{ franchise.name }}
+                    </option>
+                {% endfor %}
+
+            </select>
+
+            <label>Why are you interested? (Optional)</label>
+            <textarea name="message"
+                      placeholder="Write a short message..."></textarea>
+            <label>Upload Supporting Document (PDF/JPG/PNG)</label>
+
+            <input
+                type="file"
+                name="document"
+                accept=".pdf,.jpg,.jpeg,.png"
+            >
+            <button type="submit">Submit Application</button>
+
+        </form>
+
+    </div>
+
+</section>
+
+{% endblock %}

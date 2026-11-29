@@ -1,0 +1,221 @@
+
+{% extends "base.html" %}
+
+{% block title %}Admin Dashboard | FranchiseHub{% endblock %}
+
+{% block content %}
+
+<section class="admin-section">
+
+    <h1>Admin Dashboard</h1>
+    <p>Manage franchises and monitor applications.</p>
+
+    <!-- Dashboard Statistics -->
+    <div class="admin-stats">
+
+        <div class="stat-card">
+            <h3>Total Franchises</h3>
+            <h2>{{ total_franchises }}</h2>
+        </div>
+
+        <div class="stat-card">
+            <h3>Total Applications</h3>
+            <h2>{{ total_applications }}</h2>
+        </div>
+
+        <div class="stat-card">
+            <h3>Pending Applications</h3>
+            <h2>{{ pending_applications }}</h2>
+        </div>
+
+    </div>
+
+    <!-- Application Management -->
+    <div class="admin-box">
+
+        <h2>Application Management</h2>
+
+        {% if applications %}
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Applicant</th>
+                    <th>Franchise</th>
+                    <th>Email</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for application in applications %}
+                <tr>
+                    <td>{{ application.id }}</td>
+                    <td>{{ application.applicant_name }}</td>
+                    <td>{{ application.franchise_name }}</td>
+                    <td>{{ application.email }}</td>
+                    <td>
+    <form method="POST"
+          action="{{ url_for('update_status', application_id=application.id) }}">
+
+        <select name="status">
+            <option value="Pending"
+                {% if application.status == 'Pending' %}selected{% endif %}>
+                Pending
+            </option>
+
+            <option value="Approved"
+                {% if application.status == 'Approved' %}selected{% endif %}>
+                Approved
+            </option>
+
+            <option value="Rejected"
+                {% if application.status == 'Rejected' %}selected{% endif %}>
+                Rejected
+            </option>
+        </select>
+
+        <button type="submit" class="status-button">
+            Update
+        </button>
+
+    </form>
+</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% else %}
+        <p>No applications received yet.</p>
+        {% endif %}
+
+    </div>
+
+    <!-- Franchise Management -->
+    <div class="admin-box">
+
+        <h2>Franchise Management</h2>
+
+        {% if franchises %}
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Category</th>
+                    <th>Investment</th>
+                    <th>Location</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for franchise in franchises %}
+                <tr>
+                    <td>{{ franchise.id }}</td>
+                    <td>{{ franchise.name }}</td>
+                    <td>{{ franchise.category }}</td>
+                    <td>{{ franchise.investment }}</td>
+                    <td>{{ franchise.location }}</td>
+                    <td>
+    <button type="button" class="edit-button"
+            onclick="document.getElementById('edit-{{ franchise.id }}').style.display='table-row'">
+        Edit
+    </button>
+
+    <form method="POST"
+          action="{{ url_for('delete_franchise', franchise_id=franchise.id) }}"
+          style="display:inline;"
+          onsubmit="return confirm('Are you sure you want to delete this franchise?');">
+
+        <button type="submit" class="delete-button">
+            Delete
+        </button>
+
+    </form>
+</td>
+                </tr>
+
+<tr id="edit-{{ franchise.id }}" style="display:none;">
+    <td colspan="6">
+        <form method="POST"
+              action="{{ url_for('edit_franchise', franchise_id=franchise.id) }}"
+              class="franchise-form">
+
+            <h3>Edit {{ franchise.name }}</h3>
+
+            <label>Franchise Name</label>
+            <input type="text" name="name"
+                   value="{{ franchise.name }}" required>
+
+            <label>Category</label>
+            <input type="text" name="category"
+                   value="{{ franchise.category }}" required>
+
+            <label>Investment</label>
+            <input type="text" name="investment"
+                   value="{{ franchise.investment }}" required>
+
+            <label>Location</label>
+            <input type="text" name="location"
+                   value="{{ franchise.location }}" required>
+
+            <label>Description</label>
+            <textarea name="description" required>{{ franchise.description }}</textarea>
+
+            <button type="submit">Save Changes</button>
+
+        </form>
+    </td>
+</tr>
+
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% else %}
+        <p>No franchises available.</p>
+        {% endif %}
+
+    </div>
+
+<!-- Add New Franchise -->
+<div class="admin-box">
+
+    <h2>Register New Franchise</h2>
+
+    <form method="POST" action="/admin/add_franchise"
+          class="franchise-form">
+
+        <label>Franchise Name</label>
+        <input type="text" name="name"
+               placeholder="Enter franchise name" required>
+
+        <label>Category</label>
+        <input type="text" name="category"
+               placeholder="e.g. Food, Retail, Fitness" required>
+
+        <label>Investment</label>
+        <input type="text" name="investment"
+               placeholder="e.g. ₹10-20 Lakhs" required>
+
+        <label>Location</label>
+        <input type="text" name="location"
+               placeholder="Enter city" required>
+
+        <label>Description</label>
+        <textarea name="description"
+                  placeholder="Enter franchise description"
+                  required></textarea>
+
+        <button type="submit">Add Franchise</button>
+
+    </form>
+
+</div>
+
+
+</section>
+
+{% endblock %}

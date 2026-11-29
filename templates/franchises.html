@@ -1,0 +1,61 @@
+
+{% extends "base.html" %}
+
+{% block title %}Franchises | FranchiseHub{% endblock %}
+
+{% block content %}
+
+<section class="listing-section">
+
+    <h1>Explore Franchise Opportunities</h1>
+
+    <p class="listing-intro">
+        Find a business opportunity that matches your interests
+        and investment capacity.
+    </p>
+
+    <form action="/franchises" method="GET" class="search-form">
+        <input
+            type="text"
+            name="search"
+            placeholder="Search by name, category or location..."
+            value="{{ search }}"
+        >
+        <button type="submit">Search</button>
+    </form>
+
+    <div class="franchise-container">
+
+        {% for franchise in franchises %}
+
+        <div class="franchise-card">
+
+            <span class="category">{{ franchise.category }}</span>
+
+            <h2>{{ franchise.name }}</h2>
+
+            <p>{{ franchise.description }}</p>
+
+            <div class="franchise-details">
+                <p><strong>Investment:</strong> {{ franchise.investment }}</p>
+                <p><strong>Location:</strong> {{ franchise.location }}</p>
+            </div>
+
+            <a href="/apply" class="btn">Apply Now</a>
+
+        </div>
+
+        {% else %}
+
+        <div class="no-results">
+            <h3>No franchises found</h3>
+            <p>Try searching with another name, category or location.</p>
+        </div>
+
+        {% endfor %}
+
+    </div>
+
+</section>
+
+{% endblock %}

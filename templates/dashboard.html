@@ -1,0 +1,60 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="admin-section">
+
+    <h2>My Dashboard</h2>
+
+    <p>Welcome, {{ session.get('user_name') }}!</p>
+
+    <h3>My Franchise Applications</h3>
+
+    {% if applications %}
+
+    <div class="admin-box">
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Application ID</th>
+                    <th>Franchise</th>
+                    <th>Applicant Name</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for application in applications %}
+                <tr>
+                    <td>{{ application.id }}</td>
+                    <td>{{ application.franchise_name }}</td>
+                    <td>{{ application.applicant_name }}</td>
+                    <td>{{ application.created_at }}</td>
+                    <td>{{ application.status }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+    </div>
+
+    {% else %}
+
+    <p>You have not submitted any franchise applications yet.</p>
+
+    {% endif %}
+
+    <p>
+        <a href="{{ url_for('franchises') }}">Explore Franchises</a>
+    </p>
+
+    <p>
+        <a href="{{ url_for('apply') }}">Apply for a Franchise</a>
+    </p>
+
+</div>
+
+{% endblock %}
