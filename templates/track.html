@@ -13,14 +13,9 @@
 
         <form method="POST" action="/track">
             <label>Application ID</label>
-
-            <input
-                type="number"
-                name="application_id"
-                placeholder="Enter your Application ID"
-                required
-            >
-
+            <input type="number" name="application_id"
+                   placeholder="Enter your Application ID"
+                   required>
             <button type="submit">Track Status</button>
         </form>
 
@@ -36,6 +31,15 @@
                 <p><strong>Applicant:</strong> {{ application.applicant_name }}</p>
                 <p><strong>Franchise:</strong> {{ application.franchise_name }}</p>
                 <p><strong>Status:</strong> {{ application.status }}</p>
+
+                {% if application.document_filename %}
+                    <p>
+                        <strong>Document:</strong>
+                        <a href="{{ url_for('application_document', application_id=application.id) }}">
+                            View Document
+                        </a>
+                    </p>
+                {% endif %}
             </div>
         {% endif %}
 

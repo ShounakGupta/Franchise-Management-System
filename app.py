@@ -1,13 +1,16 @@
 
+import os
+import uuid
+import psycopg
+import requests
+from dotenv import load_dotenv
+
 from functools import wraps
 from flask import Flask, render_template, request, redirect, session, url_for
 from database import create_tables, get_connection
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
-import os
-import uuid
-import psycopg
-
+load_dotenv()
 app = Flask(__name__)
 
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY")
@@ -16,10 +19,64 @@ if not app.config["SECRET_KEY"]:
     raise RuntimeError("SECRET_KEY environment variable is not set.")
 
 app.config["UPLOAD_FOLDER"] = "uploads"
-
 os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
 ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg"}
+
+SUPABASE_URL = os.environ.get("SUPABASE_URL")
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+
+STORAGE_BUCKET = "application-documents"
+def upload_to_supabase(file, filename):
+    if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+        raise RuntimeError("Supabase Storage credentials are missing.")
+
+    url = f"{SUPABASE_URL}/storage/v1/object/{STORAGE_BUCKET}/{filename}"
+
+    headers = {
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Content-Type": file.mimetype or "application/octet-stream",
+        "x-upsert": "false"
+    }
+
+    response = requests.post(
+        url,
+        headers=headers,
+        data=file.read(),
+        timeout=30
+    )
+
+    response.raise_for_status()
+    return filename
+
+def get_supabase_signed_url(filename):
+    url = (
+        f"{SUPABASE_URL}/storage/v1/object/sign/"
+        f"{STORAGE_BUCKET}/{filename}"
+    )
+
+    headers = {
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Content-Type": "application/json"
+    }
+
+    response = requests.post(
+        url,
+        headers=headers,
+        json={"expiresIn": 300},
+        timeout=30
+    )
+
+    response.raise_for_status()
+
+    signed_url = response.json()["signedURL"]
+
+    if signed_url.startswith("/"):
+        signed_url = f"{SUPABASE_URL}/storage/v1{signed_url}"
+
+    return signed_url
 
 # Create PostgreSQL tables
 create_tables()
@@ -189,12 +246,12 @@ def apply():
                             uuid.uuid4().hex + "." + extension
                         )
 
-                        uploaded_file.save(
-                            os.path.join(
-                                app.config["UPLOAD_FOLDER"],
-                                document_filename
-                            )
-                        )
+                        try:
+                            upload_to_supabase(uploaded_file, document_filename)
+
+                        except requests.RequestException:
+                            document_filename = None
+                            error = "Document upload failed. Please try again."
 
                 if not error:
                     cursor.execute("""
@@ -248,7 +305,41 @@ def apply():
         application_id=application_id
     )
 
+# VIEW APPLICATION DOCUMENT
+@app.route("/application/document/<int:application_id>")
+@login_required
+def application_document(application_id):
 
+    conn = get_connection()
+
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT document_filename, user_id
+                FROM applications
+                WHERE id = %s
+            """, (application_id,))
+
+            application = cursor.fetchone()
+
+        if not application:
+            return "Application not found.", 404
+
+        if session.get("role") != "admin":
+            if application["user_id"] != session["user_id"]:
+                return "Access denied.", 403
+
+        if not application["document_filename"]:
+            return "No document uploaded.", 404
+
+        signed_url = get_supabase_signed_url(
+            application["document_filename"]
+        )
+
+        return redirect(signed_url)
+
+    finally:
+        conn.close()
 # USER DASHBOARD
 @app.route("/dashboard")
 @login_required

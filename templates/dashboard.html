@@ -23,6 +23,7 @@
                     <th>Applicant Name</th>
                     <th>Date</th>
                     <th>Status</th>
+                    <th>Document</th>
                 </tr>
             </thead>
 
@@ -34,6 +35,15 @@
                     <td>{{ application.applicant_name }}</td>
                     <td>{{ application.created_at }}</td>
                     <td>{{ application.status }}</td>
+                    <td>
+    {% if application.document_filename %}
+        <a href="{{ url_for('application_document', application_id=application.id) }}">
+            View Document
+        </a>
+    {% else %}
+        No document
+    {% endif %}
+</td>
                 </tr>
                 {% endfor %}
             </tbody>
