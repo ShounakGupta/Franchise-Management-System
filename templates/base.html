@@ -10,34 +10,34 @@
 <body>
 
     <nav class="navbar">
-        
-<a href="{{ url_for('home') }}">Home</a>
 
-<a href="{{ url_for('franchises') }}">Franchises</a>
+        <a href="{{ url_for('home') }}" style="color: white !important;">Home</a>
 
-{% if session.get('user_id') %}
+        <a href="{{ url_for('franchises') }}" style="color: white !important;">Franchises</a>
 
-    {% if session.get('role') == 'admin' %}
+        {% if session.get('user_id') %}
 
-        <a href="{{ url_for('admin') }}">Admin Dashboard</a>
+            {% if session.get('role') == 'admin' %}
 
-    {% else %}
+                <a href="{{ url_for('admin') }}" style="color: white !important;">Admin Dashboard</a>
 
-        <a href="{{ url_for('apply') }}">Apply</a>
-        <a href="{{ url_for('dashboard') }}">My Dashboard</a>
-        <a href="{{ url_for('track') }}">Track Application</a>
+            {% else %}
 
-    {% endif %}
+                <a href="{{ url_for('apply') }}" style="color: white !important;">Apply</a>
+                <a href="{{ url_for('dashboard') }}" style="color: white !important;">My Dashboard</a>
+                <a href="{{ url_for('track') }}" style="color: white !important;">Track Application</a>
 
-    <span>Welcome, {{ session.get('user_name') }}</span>
-    <a href="{{ url_for('logout') }}">Logout</a>
+            {% endif %}
 
-{% else %}
+            <span style="color: white;">Welcome, {{ session.get('user_name') }}</span>
+            <a href="{{ url_for('logout') }}" style="color: white !important;">Logout</a>
 
-    <a href="{{ url_for('login') }}">Login</a>
-    <a href="{{ url_for('register') }}">Register</a>
+        {% else %}
 
-{% endif %}
+            <a href="{{ url_for('login') }}" style="color: white !important;">Login</a>
+            <a href="{{ url_for('register') }}" style="color: white !important;">Register</a>
+
+        {% endif %}
 
     </nav>
 

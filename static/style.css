@@ -518,3 +518,14 @@ footer {
 .delete-button:hover {
     background: #b91c1c;
 }
+.navbar > a {
+    color: white !important;
+}
+
+.navbar > a:visited {
+    color: white !important;
+}
+
+.navbar > a:hover {
+    color: #69c4ff !important;
+}
